@@ -1,0 +1,1493 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SQL Debug Lab · 慢查询排查实验室</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --ink: #071018;
+      --ink-2: #0c1a24;
+      --panel: rgba(12, 28, 38, 0.72);
+      --line: rgba(92, 225, 230, 0.18);
+      --cyan: #5ce1e6;
+      --cyan-dim: rgba(92, 225, 230, 0.12);
+      --amber: #ffb020;
+      --amber-dim: rgba(255, 176, 32, 0.14);
+      --mint: #3ddc97;
+      --coral: #ff6b6b;
+      --text: #e8f1f4;
+      --muted: #8aa3ad;
+      --ok: #3ddc97;
+      --bad: #ff6b6b;
+      --radius: 14px;
+      --shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+      --font-display: "Syne", sans-serif;
+      --font-body: "IBM Plex Sans", sans-serif;
+      --font-mono: "IBM Plex Mono", monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: var(--font-body);
+      color: var(--text);
+      background: var(--ink);
+      min-height: 100vh;
+      line-height: 1.55;
+      overflow-x: hidden;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -2;
+      background:
+        radial-gradient(ellipse 80% 50% at 10% -10%, rgba(92, 225, 230, 0.18), transparent 55%),
+        radial-gradient(ellipse 60% 40% at 90% 10%, rgba(255, 176, 32, 0.12), transparent 50%),
+        radial-gradient(ellipse 50% 60% at 50% 100%, rgba(61, 220, 151, 0.08), transparent 55%),
+        linear-gradient(180deg, #071018 0%, #0a1520 50%, #071018 100%);
+    }
+
+    body::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      opacity: 0.35;
+      background-image:
+        linear-gradient(rgba(92, 225, 230, 0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(92, 225, 230, 0.03) 1px, transparent 1px);
+      background-size: 48px 48px;
+      mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%);
+      pointer-events: none;
+    }
+
+    a { color: var(--cyan); text-decoration: none; }
+    button { font-family: inherit; cursor: pointer; border: none; background: none; color: inherit; }
+
+    .wrap {
+      width: min(1120px, calc(100% - 2rem));
+      margin: 0 auto;
+    }
+
+    /* —— NAV —— */
+    .topnav {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(16px);
+      background: rgba(7, 16, 24, 0.78);
+      border-bottom: 1px solid var(--line);
+    }
+    .topnav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.85rem 0;
+    }
+    .brand {
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: 1.05rem;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+    }
+    .brand-mark {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--cyan), var(--mint));
+      box-shadow: 0 0 24px rgba(92, 225, 230, 0.35);
+      position: relative;
+    }
+    .brand-mark::after {
+      content: "∑";
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      color: var(--ink);
+      font-weight: 800;
+      font-size: 0.85rem;
+    }
+    .nav-links {
+      display: flex;
+      gap: 0.35rem;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+    .nav-links a {
+      color: var(--muted);
+      font-size: 0.82rem;
+      padding: 0.4rem 0.7rem;
+      border-radius: 999px;
+      transition: color 0.2s, background 0.2s;
+    }
+    .nav-links a:hover,
+    .nav-links a.active {
+      color: var(--ink);
+      background: var(--cyan);
+    }
+    .progress-pill {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--cyan);
+      background: var(--cyan-dim);
+      border: 1px solid var(--line);
+      padding: 0.35rem 0.7rem;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    /* —— HERO —— */
+    .hero {
+      padding: 4.5rem 0 3.5rem;
+      min-height: min(88vh, 760px);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      position: relative;
+    }
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 2.5rem;
+      align-items: end;
+    }
+    @media (max-width: 860px) {
+      .hero-grid { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+    }
+    .hero-kicker {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--cyan);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 1rem;
+      opacity: 0;
+      animation: rise 0.7s ease forwards 0.1s;
+    }
+    .hero h1 {
+      font-family: var(--font-display);
+      font-weight: 800;
+      font-size: clamp(2.6rem, 6vw, 4.4rem);
+      line-height: 0.98;
+      letter-spacing: -0.04em;
+      margin-bottom: 1.1rem;
+      opacity: 0;
+      animation: rise 0.8s ease forwards 0.2s;
+    }
+    .hero h1 span {
+      display: block;
+      background: linear-gradient(90deg, var(--text), var(--cyan));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .hero-lead {
+      font-size: 1.08rem;
+      color: var(--muted);
+      max-width: 36rem;
+      margin-bottom: 1.75rem;
+      opacity: 0;
+      animation: rise 0.8s ease forwards 0.35s;
+    }
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      opacity: 0;
+      animation: rise 0.8s ease forwards 0.5s;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.85rem 1.25rem;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.92rem;
+      transition: transform 0.2s, box-shadow 0.2s, background 0.2s;
+    }
+    .btn:hover { transform: translateY(-2px); }
+    .btn-primary {
+      background: var(--cyan);
+      color: var(--ink);
+      box-shadow: 0 10px 30px rgba(92, 225, 230, 0.25);
+    }
+    .btn-ghost {
+      border: 1px solid var(--line);
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.03);
+    }
+
+    .hero-panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 1.25rem;
+      box-shadow: var(--shadow);
+      opacity: 0;
+      animation: rise 0.9s ease forwards 0.45s, pulse-border 3.5s ease-in-out infinite 1.2s;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+    }
+    .hero-panel .bar {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      margin-bottom: 0.9rem;
+      padding-bottom: 0.7rem;
+      border-bottom: 1px solid var(--line);
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 4px; }
+    .dot.r { background: var(--coral); }
+    .dot.a { background: var(--amber); }
+    .dot.g { background: var(--mint); }
+    .sql-line { color: var(--muted); margin: 0.2rem 0; }
+    .sql-line .kw { color: var(--cyan); }
+    .sql-line .str { color: var(--amber); }
+    .sql-line .num { color: var(--mint); }
+    .latency {
+      margin-top: 1rem;
+      display: flex;
+      align-items: baseline;
+      gap: 0.5rem;
+    }
+    .latency strong {
+      font-family: var(--font-display);
+      font-size: 2rem;
+      color: var(--coral);
+    }
+    .scan-bar {
+      margin-top: 0.85rem;
+      height: 6px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.06);
+      overflow: hidden;
+    }
+    .scan-bar > i {
+      display: block;
+      height: 100%;
+      width: 0;
+      background: linear-gradient(90deg, var(--coral), var(--amber));
+      animation: fillbar 2.2s ease forwards 0.8s;
+    }
+
+    @keyframes rise {
+      from { opacity: 0; transform: translateY(18px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes fillbar {
+      from { width: 0; }
+      to { width: 92%; }
+    }
+    @keyframes pulse-border {
+      0%, 100% { border-color: rgba(92, 225, 230, 0.18); }
+      50% { border-color: rgba(255, 176, 32, 0.45); }
+    }
+
+    /* —— SECTIONS —— */
+    section {
+      padding: 3.5rem 0;
+      border-top: 1px solid var(--line);
+    }
+    .sec-head {
+      margin-bottom: 1.75rem;
+      max-width: 40rem;
+    }
+    .sec-head .step {
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      color: var(--amber);
+      letter-spacing: 0.06em;
+      margin-bottom: 0.45rem;
+    }
+    .sec-head h2 {
+      font-family: var(--font-display);
+      font-size: clamp(1.6rem, 3vw, 2.2rem);
+      letter-spacing: -0.03em;
+      margin-bottom: 0.5rem;
+    }
+    .sec-head p { color: var(--muted); }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 1.25rem 1.35rem;
+    }
+
+    /* —— PATH STEPS —— */
+    .path-track {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 0.5rem;
+      margin-bottom: 1.5rem;
+    }
+    @media (max-width: 900px) {
+      .path-track { grid-template-columns: repeat(2, 1fr); }
+    }
+    .path-step {
+      text-align: left;
+      padding: 0.9rem 0.85rem;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.02);
+      transition: border-color 0.2s, background 0.2s, transform 0.2s;
+    }
+    .path-step:hover { transform: translateY(-2px); border-color: rgba(92, 225, 230, 0.4); }
+    .path-step.active {
+      background: var(--cyan-dim);
+      border-color: var(--cyan);
+    }
+    .path-step .n {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--cyan);
+      margin-bottom: 0.35rem;
+    }
+    .path-step .t {
+      font-size: 0.82rem;
+      font-weight: 600;
+      line-height: 1.3;
+    }
+    .path-detail {
+      display: none;
+      animation: rise 0.35s ease;
+    }
+    .path-detail.show { display: block; }
+    .path-detail h3 {
+      font-family: var(--font-display);
+      font-size: 1.25rem;
+      margin-bottom: 0.75rem;
+    }
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1rem;
+    }
+    @media (max-width: 700px) { .two-col { grid-template-columns: 1fr; } }
+    .chip-list { display: flex; flex-direction: column; gap: 0.55rem; }
+    .chip {
+      padding: 0.75rem 0.9rem;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: rgba(0, 0, 0, 0.2);
+      font-size: 0.9rem;
+    }
+    .chip strong { display: block; margin-bottom: 0.2rem; }
+    .chip.occasional { border-color: rgba(255, 176, 32, 0.35); }
+    .chip.always { border-color: rgba(255, 107, 107, 0.35); }
+    .tip {
+      margin-top: 1rem;
+      padding: 0.85rem 1rem;
+      border-left: 3px solid var(--cyan);
+      background: var(--cyan-dim);
+      border-radius: 0 10px 10px 0;
+      font-size: 0.9rem;
+      color: var(--text);
+    }
+
+    /* —— EXPLAIN LAB —— */
+    .explain-layout {
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      gap: 1rem;
+    }
+    @media (max-width: 800px) { .explain-layout { grid-template-columns: 1fr; } }
+    .explain-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+    }
+    .explain-table th,
+    .explain-table td {
+      border: 1px solid var(--line);
+      padding: 0.55rem 0.6rem;
+      text-align: left;
+    }
+    .explain-table th {
+      background: rgba(92, 225, 230, 0.08);
+      color: var(--muted);
+      font-weight: 500;
+    }
+    .explain-table td.clickable {
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .explain-table td.clickable:hover,
+    .explain-table td.clickable.selected {
+      background: var(--amber-dim);
+      color: var(--amber);
+    }
+    .field-guide h3 {
+      font-family: var(--font-display);
+      font-size: 1.15rem;
+      margin-bottom: 0.5rem;
+    }
+    .field-guide .badge {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      padding: 0.2rem 0.5rem;
+      border-radius: 6px;
+      margin-bottom: 0.75rem;
+    }
+    .badge.danger { background: rgba(255, 107, 107, 0.2); color: var(--coral); }
+    .badge.warn { background: var(--amber-dim); color: var(--amber); }
+    .badge.ok { background: rgba(61, 220, 151, 0.18); color: var(--mint); }
+    .type-scale {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      margin-top: 1rem;
+    }
+    .type-scale span {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      padding: 0.3rem 0.5rem;
+      border-radius: 6px;
+      border: 1px solid var(--line);
+      color: var(--muted);
+    }
+    .type-scale span.hot { border-color: var(--coral); color: var(--coral); }
+    .type-scale span.good { border-color: var(--mint); color: var(--mint); }
+
+    /* —— INDEX CLINIC —— */
+    .clinic-sql {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      background: rgba(0, 0, 0, 0.35);
+      border-radius: 10px;
+      padding: 1rem;
+      margin-bottom: 1rem;
+      border: 1px solid var(--line);
+      white-space: pre-wrap;
+      line-height: 1.6;
+    }
+    .option-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.65rem;
+    }
+    @media (max-width: 640px) { .option-grid { grid-template-columns: 1fr; } }
+    .opt-btn {
+      text-align: left;
+      padding: 0.9rem 1rem;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      background: rgba(255, 255, 255, 0.02);
+      font-size: 0.88rem;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .opt-btn:hover:not(:disabled) { border-color: var(--cyan); }
+    .opt-btn.correct {
+      border-color: var(--mint);
+      background: rgba(61, 220, 151, 0.12);
+    }
+    .opt-btn.wrong {
+      border-color: var(--coral);
+      background: rgba(255, 107, 107, 0.12);
+    }
+    .clinic-feedback {
+      margin-top: 1rem;
+      min-height: 3.2rem;
+      padding: 0.9rem 1rem;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.25);
+      border: 1px solid var(--line);
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+    .clinic-feedback.show-ok { border-color: rgba(61, 220, 151, 0.4); color: var(--text); }
+    .clinic-feedback.show-bad { border-color: rgba(255, 107, 107, 0.4); color: var(--text); }
+    .clinic-nav {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 1rem;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    /* —— CASE SIM —— */
+    .case-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+    .tag {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      padding: 0.3rem 0.55rem;
+      border-radius: 6px;
+      background: var(--cyan-dim);
+      color: var(--cyan);
+      border: 1px solid var(--line);
+    }
+    .tag.amber { background: var(--amber-dim); color: var(--amber); }
+    .diagnosis-steps {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+    }
+    .diag-step {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .diag-q {
+      width: 100%;
+      text-align: left;
+      padding: 0.95rem 1.05rem;
+      font-weight: 600;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      background: rgba(255, 255, 255, 0.02);
+    }
+    .diag-q .chev { color: var(--muted); transition: transform 0.2s; }
+    .diag-step.open .diag-q .chev { transform: rotate(90deg); color: var(--cyan); }
+    .diag-body {
+      display: none;
+      padding: 0 1.05rem 1.05rem;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .diag-step.open .diag-body { display: block; animation: rise 0.3s ease; }
+    .choice-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 0.75rem;
+    }
+    .choice {
+      padding: 0.55rem 0.85rem;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      font-size: 0.85rem;
+    }
+    .choice.picked-ok {
+      border-color: var(--mint);
+      background: rgba(61, 220, 151, 0.15);
+      color: var(--mint);
+    }
+    .choice.picked-bad {
+      border-color: var(--coral);
+      background: rgba(255, 107, 107, 0.12);
+      color: var(--coral);
+    }
+
+    /* —— OPTIMIZE —— */
+    .opt-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      margin-bottom: 1rem;
+    }
+    .opt-tab {
+      padding: 0.55rem 0.9rem;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+    .opt-tab.active {
+      background: var(--cyan);
+      color: var(--ink);
+      border-color: var(--cyan);
+      font-weight: 600;
+    }
+    .opt-pane { display: none; }
+    .opt-pane.active { display: block; animation: rise 0.3s ease; }
+    .compare {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.75rem;
+    }
+    @media (max-width: 700px) { .compare { grid-template-columns: 1fr; } }
+    .compare .before,
+    .compare .after {
+      border-radius: 10px;
+      padding: 1rem;
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      border: 1px solid var(--line);
+    }
+    .compare .before { background: rgba(255, 107, 107, 0.08); }
+    .compare .after { background: rgba(61, 220, 151, 0.08); }
+    .compare .label {
+      font-family: var(--font-body);
+      font-size: 0.75rem;
+      font-weight: 600;
+      margin-bottom: 0.55rem;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+    }
+    .compare .before .label { color: var(--coral); }
+    .compare .after .label { color: var(--mint); }
+
+    /* —— QUIZ —— */
+    .quiz-card {
+      min-height: 280px;
+    }
+    .quiz-q {
+      font-size: 1.1rem;
+      font-weight: 600;
+      margin-bottom: 1rem;
+      line-height: 1.45;
+    }
+    .score-board {
+      display: flex;
+      gap: 1rem;
+      flex-wrap: wrap;
+      margin-bottom: 1rem;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    .score-board b { color: var(--cyan); }
+
+    /* —— CHEAT —— */
+    .oral {
+      font-size: 1rem;
+      line-height: 1.7;
+      color: var(--text);
+    }
+    .oral mark {
+      background: var(--amber-dim);
+      color: var(--amber);
+      padding: 0 0.2rem;
+      border-radius: 3px;
+    }
+    .copy-row {
+      display: flex;
+      justify-content: flex-end;
+      margin-top: 1rem;
+    }
+
+    /* —— FOOTER —— */
+    footer {
+      padding: 2rem 0 3rem;
+      border-top: 1px solid var(--line);
+      color: var(--muted);
+      font-size: 0.85rem;
+      text-align: center;
+    }
+
+    .reveal { opacity: 0; transform: translateY(16px); transition: opacity 0.55s ease, transform 0.55s ease; }
+    .reveal.in { opacity: 1; transform: none; }
+  </style>
+</head>
+<body>
+  <nav class="topnav">
+    <div class="wrap topnav-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        SQL Debug Lab
+      </div>
+      <div class="nav-links" id="navLinks">
+        <a href="#path">排查路径</a>
+        <a href="#explain">EXPLAIN</a>
+        <a href="#clinic">索引诊所</a>
+        <a href="#case">案例推演</a>
+        <a href="#optimize">优化手册</a>
+        <a href="#quiz">面试追问</a>
+        <a href="#oral">1 分钟口述</a>
+      </div>
+      <div class="progress-pill" id="progressPill">进度 0/7</div>
+    </div>
+  </nav>
+
+  <header class="hero wrap" id="top">
+    <div class="hero-grid">
+      <div>
+        <p class="hero-kicker">Backend Interview · MySQL Slow Query</p>
+        <h1>SQL Debug Lab<span>慢查询排查实验室</span></h1>
+        <p class="hero-lead">
+          先看现象，再定位原因，再选优化手段，最后兜底验证。
+          不要一上来就说「加索引」——按闭环练完，面试口述也能站住。
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="#path">开始分步排查 →</a>
+          <a class="btn btn-ghost" href="#clinic">先做索引失效题</a>
+        </div>
+      </div>
+      <aside class="hero-panel" aria-label="慢查询示意">
+        <div class="bar">
+          <span><i class="dot r"></i><i class="dot a"></i><i class="dot g"></i> slow_query.log</span>
+          <span>Query_time: 4.82s</span>
+        </div>
+        <div class="sql-line"><span class="kw">SELECT</span> * <span class="kw">FROM</span> orders</div>
+        <div class="sql-line"><span class="kw">WHERE</span> DATE(created_at) = <span class="str">'2026-08-01'</span></div>
+        <div class="sql-line"><span class="kw">AND</span> status = <span class="num">1</span></div>
+        <div class="sql-line"><span class="kw">ORDER BY</span> id <span class="kw">DESC</span> <span class="kw">LIMIT</span> <span class="num">100000</span>, <span class="num">10</span>;</div>
+        <div class="latency"><strong>4.82s</strong> <span style="color:var(--muted)">rows_examined ≈ 1.2M</span></div>
+        <div class="scan-bar"><i></i></div>
+      </aside>
+    </div>
+  </header>
+
+  <!-- 1 PATH -->
+  <section id="path">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="step">STEP 01 · 确认现象</div>
+        <h2>排查路径：从易到难</h2>
+        <p>点击下方步骤，按面试官期望的顺序建立心智模型。先区分偶发慢与必现慢。</p>
+      </div>
+      <div class="path-track reveal" id="pathTrack"></div>
+      <div class="panel reveal" id="pathDetailHost"></div>
+    </div>
+  </section>
+
+  <!-- 2 EXPLAIN -->
+  <section id="explain">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="step">STEP 02 · 执行计划</div>
+        <h2>EXPLAIN 解码台</h2>
+        <p>点击表格里的字段值，立刻看到含义、风险等级和改法。这是最核心的定位手段。</p>
+      </div>
+      <div class="explain-layout reveal">
+        <div class="panel" style="overflow-x:auto">
+          <table class="explain-table" id="explainTable">
+            <thead>
+              <tr>
+                <th>id</th><th>select_type</th><th>table</th><th>type</th>
+                <th>key</th><th>rows</th><th>Extra</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>1</td>
+                <td>SIMPLE</td>
+                <td>orders</td>
+                <td class="clickable" data-field="type" data-val="ALL">ALL</td>
+                <td class="clickable" data-field="key" data-val="null">null</td>
+                <td class="clickable" data-field="rows" data-val="1200000">1200000</td>
+                <td class="clickable" data-field="extra" data-val="Using filesort">Using filesort</td>
+              </tr>
+            </tbody>
+          </table>
+          <p style="margin-top:0.85rem;font-size:0.82rem;color:var(--muted)">
+            提示：也可以切换到「理想计划」对比
+            <button class="btn btn-ghost" id="togglePlan" style="padding:0.35rem 0.7rem;margin-left:0.4rem;font-size:0.78rem">切换理想计划</button>
+          </p>
+        </div>
+        <div class="panel field-guide" id="fieldGuide">
+          <span class="badge danger">高危</span>
+          <h3>type = ALL</h3>
+          <p>全表扫描。优化器认为没有可用索引，或走索引不如扫全表。大表上几乎一定是性能杀手。</p>
+          <div class="type-scale">
+            <span class="good">system</span><span class="good">const</span><span class="good">eq_ref</span>
+            <span class="good">ref</span><span>range</span><span>index</span><span class="hot">ALL</span>
+          </div>
+          <p style="margin-top:0.9rem;font-size:0.85rem;color:var(--muted)">从左到右越好。面试常说：最好看到 ref / eq_ref。</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 CLINIC -->
+  <section id="clinic">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="step">STEP 03 · 索引失效诊所</div>
+        <h2>找出为什么没走索引</h2>
+        <p>高频坑点练习。看 SQL，选失效原因；答对再看改写建议。</p>
+      </div>
+      <div class="panel reveal">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:0.75rem">
+          <div class="tag" id="clinicProgress">题目 1 / 5</div>
+          <div class="tag amber" id="clinicScore">答对 0</div>
+        </div>
+        <div class="clinic-sql" id="clinicSql"></div>
+        <div class="option-grid" id="clinicOptions"></div>
+        <div class="clinic-feedback" id="clinicFeedback">选择一个原因后，这里会给出讲解与改写。</div>
+        <div class="clinic-nav">
+          <button class="btn btn-ghost" id="clinicPrev">上一题</button>
+          <button class="btn btn-primary" id="clinicNext">下一题 →</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 CASE -->
+  <section id="case">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="step">STEP 04 · 案例推演</div>
+        <h2>完整闭环：一条真实慢 SQL</h2>
+        <p>按顺序点开每一步，做选择。模拟面试口述时的思考路径。</p>
+      </div>
+      <div class="panel reveal">
+        <div class="case-meta">
+          <span class="tag">必现慢 · 每次 3~5s</span>
+          <span class="tag amber">表：orders · 1200 万行</span>
+          <span class="tag">业务：订单列表深度分页</span>
+        </div>
+        <div class="clinic-sql">SELECT * FROM orders
+WHERE user_id = 9527 AND status = 1
+ORDER BY created_at DESC
+LIMIT 100000, 20;</div>
+        <div class="diagnosis-steps" id="caseSteps"></div>
+        <div class="tip" id="caseVerdict" style="display:none"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 OPTIMIZE -->
+  <section id="optimize">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="step">STEP 05 · 优化手段</div>
+        <h2>对症下药手册</h2>
+        <p>索引、SQL 改写、业务隔离、配置与锁——五类手段对照看 before / after。</p>
+      </div>
+      <div class="reveal">
+        <div class="opt-tabs" id="optTabs"></div>
+        <div class="panel" id="optPanes"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6 QUIZ -->
+  <section id="quiz">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="step">STEP 06 · 面试加分追问</div>
+        <h2>高频追问快问快答</h2>
+        <p>面试官很爱继续问这些。答完看标准表述，建立可背诵版本。</p>
+      </div>
+      <div class="panel quiz-card reveal">
+        <div class="score-board">
+          <span>题号 <b id="quizIndex">1/4</b></span>
+          <span>正确 <b id="quizCorrect">0</b></span>
+          <span>状态 <b id="quizStatus">作答中</b></span>
+        </div>
+        <div class="quiz-q" id="quizQ"></div>
+        <div class="option-grid" id="quizOptions"></div>
+        <div class="clinic-feedback" id="quizFeedback">选一个答案开始。</div>
+        <div class="clinic-nav">
+          <button class="btn btn-ghost" id="quizRestart">重新开始</button>
+          <button class="btn btn-primary" id="quizNext">下一题 →</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7 ORAL -->
+  <section id="oral">
+    <div class="wrap">
+      <div class="sec-head reveal">
+        <div class="step">STEP 07 · 兜底口述</div>
+        <h2>1 分钟极简版本</h2>
+        <p>时间紧时直接背这段。高亮处是面试官在听的关键词。</p>
+      </div>
+      <div class="panel reveal">
+        <p class="oral" id="oralText">
+          首先区分<span>偶发慢</span>还是<span>必现慢</span>：偶发优先看服务器资源、锁、长事务；必现慢拿慢查询 SQL，用 <mark>EXPLAIN</mark> 看 <mark>type / key / rows / Extra</mark>。
+          常见原因：没索引、索引失效、join 无索引、深度分页、<mark>Using filesort</mark>。
+          优化手段：合理建索引并规避失效写法，改写 SQL，大表考虑分表，热点走缓存，报表隔离到分析库。
+          改完再用 EXPLAIN 对比 <mark>rows</mark>，线上压测验证，不能只看本地。
+        </p>
+        <div class="copy-row">
+          <button class="btn btn-primary" id="copyOral">复制口述稿</button>
+        </div>
+      </div>
+      <div class="tip reveal" style="margin-top:1.25rem">
+        闭环口诀：确认慢 SQL → EXPLAIN → 分大类找根因（索引 / 写法 / 数据 / 资源锁）→ 对应优化 → 再 EXPLAIN + 压测验证。
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="wrap">
+      SQL Debug Lab · 后端面试标准排查路径 · 本地打开本文件即可交互学习
+    </div>
+  </footer>
+
+  <script>
+    /* ——— Progress tracking ——— */
+    const SECTION_IDS = ["path", "explain", "clinic", "case", "optimize", "quiz", "oral"];
+    const visited = new Set();
+    function updateProgress() {
+      document.getElementById("progressPill").textContent = `进度 ${visited.size}/${SECTION_IDS.length}`;
+    }
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((e) => {
+        if (e.isIntersecting) {
+          visited.add(e.target.id);
+          updateProgress();
+          document.querySelectorAll("#navLinks a").forEach((a) => {
+            a.classList.toggle("active", a.getAttribute("href") === "#" + e.target.id);
+          });
+        }
+      });
+    }, { threshold: 0.35 });
+    SECTION_IDS.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) io.observe(el);
+    });
+
+    /* reveal on scroll */
+    const revealIo = new IntersectionObserver((entries) => {
+      entries.forEach((e) => { if (e.isIntersecting) e.target.classList.add("in"); });
+    }, { threshold: 0.12 });
+    document.querySelectorAll(".reveal").forEach((el) => revealIo.observe(el));
+
+    /* ——— Path steps ——— */
+    const pathData = [
+      {
+        n: "01", t: "确认真慢",
+        title: "第一步：确认是不是 SQL 本身慢",
+        html: `
+          <div class="two-col">
+            <div class="chip-list">
+              <div class="chip occasional"><strong>偶尔慢</strong>锁等待、磁盘 IO 打满、网络抖动、CPU/内存打满、刷脏页、缓存未命中</div>
+              <div class="chip always"><strong>每次必慢</strong>基本就是 SQL 本身、索引、数据量或写法问题</div>
+            </div>
+            <div>
+              <p style="color:var(--muted);margin-bottom:0.75rem">同时打开慢查询日志，拿到：</p>
+              <div class="chip-list">
+                <div class="chip">完整 SQL 文本</div>
+                <div class="chip">执行时间 Query_time</div>
+                <div class="chip">扫描行数 Rows_examined</div>
+              </div>
+            </div>
+          </div>
+          <div class="tip">面试表达：先说「我先确认偶发还是必现」，体现排查顺序，而不是直接甩优化方案。</div>`
+      },
+      {
+        n: "02", t: "EXPLAIN",
+        title: "第二步：用 EXPLAIN 看执行计划",
+        html: `
+          <p style="color:var(--muted);margin-bottom:0.85rem">重点四个字段，背下来：</p>
+          <div class="two-col">
+            <div class="chip"><strong>type</strong>最好 ref / eq_ref；ALL = 全表扫描，高危</div>
+            <div class="chip"><strong>key</strong>实际用到的索引；null = 没走索引</div>
+            <div class="chip"><strong>rows</strong>预估扫描行数，越大代价越高</div>
+            <div class="chip"><strong>Extra</strong>Using filesort / temporary 要警惕；Using index 是覆盖索引理想态</div>
+          </div>
+          <div class="tip">这是最核心手段。后面所有根因判断，几乎都从这四个字段读出来。</div>`
+      },
+      {
+        n: "03", t: "索引根因",
+        title: "第三步①：索引层面（最高频）",
+        html: `
+          <div class="chip-list">
+            <div class="chip">没建合适索引 → 全表扫描</div>
+            <div class="chip"><strong>索引失效</strong>：函数运算、隐式类型转换、like '%xxx'、OR 一边无索引、破坏最左前缀</div>
+            <div class="chip">区分度低（性别、状态）→ 优化器可能放弃索引</div>
+            <div class="chip">回表过多：无覆盖索引，大量回查主键</div>
+          </div>`
+      },
+      {
+        n: "04", t: "SQL 写法",
+        title: "第三步②：SQL 写法问题",
+        html: `
+          <div class="chip-list">
+            <div class="chip">大表 JOIN，关联字段无索引；JOIN 表过多</div>
+            <div class="chip">IN 集合过大</div>
+            <div class="chip">ORDER BY / GROUP BY 无索引 → filesort / temporary</div>
+            <div class="chip">SELECT * 多余回表</div>
+            <div class="chip"><strong>深度分页</strong> LIMIT 100000,10 先扫再丢</div>
+          </div>`
+      },
+      {
+        n: "05", t: "数据/表结构",
+        title: "第三步③：数据与表结构",
+        html: `
+          <div class="chip-list">
+            <div class="chip">单表千万级以上</div>
+            <div class="chip">数据倾斜：过滤后结果集仍然巨大</div>
+            <div class="chip">BLOB / TEXT 大字段拖慢</div>
+            <div class="chip">未合理分表</div>
+          </div>`
+      },
+      {
+        n: "06", t: "资源与锁",
+        title: "第三步④：配置 & 服务器 & 锁",
+        html: `
+          <div class="chip-list">
+            <div class="chip">磁盘慢 / 大量随机 IO</div>
+            <div class="chip">innodb_buffer_pool_size 不合理，热点进不了内存</div>
+            <div class="chip">长事务未提交 → 行锁/表锁阻塞（SQL 不是执行慢，是在等锁）</div>
+          </div>
+          <div class="tip">偶发慢优先查这一层；必现慢再深挖 SQL 与索引。</div>`
+      },
+      {
+        n: "07", t: "优化+验证",
+        title: "第四步：优化，再兜底验证",
+        html: `
+          <div class="two-col">
+            <div class="chip-list">
+              <div class="chip"><strong>索引</strong>单列/联合/覆盖索引，规避失效</div>
+              <div class="chip"><strong>改写</strong>避免 *、大 IN→JOIN、游标分页</div>
+              <div class="chip"><strong>业务</strong>分库分表、Redis、报表下分析库</div>
+              <div class="chip"><strong>配置/锁</strong>buffer pool、短事务</div>
+            </div>
+            <div class="chip">
+              <strong>验证闭环</strong>
+              再 EXPLAIN 对比 rows → 线上压测 → 不能只本地看。
+            </div>
+          </div>`
+      }
+    ];
+
+    const pathTrack = document.getElementById("pathTrack");
+    const pathHost = document.getElementById("pathDetailHost");
+    let pathIdx = 0;
+    function renderPath(i) {
+      pathIdx = i;
+      pathTrack.innerHTML = pathData.map((p, idx) => `
+        <button class="path-step ${idx === i ? "active" : ""}" data-i="${idx}" type="button">
+          <div class="n">${p.n}</div>
+          <div class="t">${p.t}</div>
+        </button>`).join("");
+      pathHost.innerHTML = `<div class="path-detail show"><h3>${pathData[i].title}</h3>${pathData[i].html}</div>`;
+      pathTrack.querySelectorAll(".path-step").forEach((btn) => {
+        btn.addEventListener("click", () => renderPath(+btn.dataset.i));
+      });
+    }
+    renderPath(0);
+
+    /* ——— EXPLAIN guide ——— */
+    const fieldMeta = {
+      type: {
+        ALL: { badge: "danger", title: "type = ALL", body: "全表扫描。大表上几乎必慢。优先检查是否缺索引或索引失效。", tip: "表很小（几百行）时 ALL 可能更快——优化器会故意选全表。" },
+        ref: { badge: "ok", title: "type = ref", body: "非唯一索引等值匹配，常见且健康。联合索引命中最左前缀时常出现。", tip: "比 ALL / index 好得多；再优化可争取覆盖索引。" },
+        eq_ref: { badge: "ok", title: "type = eq_ref", body: "唯一索引或主键等值关联，JOIN 里最优之一。", tip: "保证关联字段有唯一/主键索引。" },
+        range: { badge: "warn", title: "type = range", body: "范围扫描（>、<、BETWEEN、IN 部分场景）。可接受，但 rows 大时仍慢。", tip: "缩小范围条件，或让结果集更可被索引覆盖。" }
+      },
+      key: {
+        null: { badge: "danger", title: "key = null", body: "没有使用任何索引。检查建索引、失效写法、统计信息。", tip: "可 ANALYZE TABLE 更新统计；或强制看是否优化器误判。" },
+        "idx_user_status_ctime": { badge: "ok", title: "key = idx_user_status_ctime", body: "命中联合索引。确认列顺序符合最左前缀与查询条件。", tip: "尽量让 SELECT 列也在索引内，形成覆盖索引。" }
+      },
+      rows: {
+        "1200000": { badge: "danger", title: "rows ≈ 1,200,000", body: "预估要扫百万行。即便有索引，返回/扫描比例过高也会慢。", tip: "目标：把 rows 降到业务真正需要的数量级。" },
+        "20": { badge: "ok", title: "rows ≈ 20", body: "扫描行数接近返回行数，计划健康。", tip: "对比优化前后 rows，是验证效果的最快信号。" }
+      },
+      extra: {
+        "Using filesort": { badge: "warn", title: "Extra = Using filesort", body: "需要额外排序。常见于 ORDER BY 字段不在可用索引顺序里。", tip: "把排序字段接到联合索引末尾，利用索引有序性。" },
+        "Using temporary": { badge: "warn", title: "Extra = Using temporary", body: "用了临时表。常见 GROUP BY、DISTINCT、某些 JOIN 写法。", tip: "让分组字段落在索引上，或拆分查询。" },
+        "Using index": { badge: "ok", title: "Extra = Using index", body: "覆盖索引：只读索引就能出结果，无需回表。理想状态。", tip: "SELECT 只取必要列，并建覆盖联合索引。" },
+        "Using where; Using index": { badge: "ok", title: "Using where; Using index", body: "索引过滤 + 覆盖索引，优秀计划。", tip: "保持查询列与索引对齐，避免 SELECT *。" }
+      }
+    };
+
+    const badPlan = {
+      type: "ALL", key: "null", rows: "1200000", extra: "Using filesort"
+    };
+    const goodPlan = {
+      type: "ref", key: "idx_user_status_ctime", rows: "20", extra: "Using where; Using index"
+    };
+    let usingGood = false;
+
+    function setPlan(plan) {
+      const cells = {
+        type: document.querySelector('#explainTable td[data-field="type"]'),
+        key: document.querySelector('#explainTable td[data-field="key"]'),
+        rows: document.querySelector('#explainTable td[data-field="rows"]'),
+        extra: document.querySelector('#explainTable td[data-field="extra"]')
+      };
+      Object.keys(cells).forEach((f) => {
+        cells[f].dataset.val = plan[f];
+        cells[f].textContent = plan[f];
+      });
+      showField("type", plan.type);
+    }
+
+    function showField(field, val) {
+      document.querySelectorAll("#explainTable td.clickable").forEach((td) => {
+        td.classList.toggle("selected", td.dataset.field === field);
+      });
+      const meta = (fieldMeta[field] && fieldMeta[field][val]) || {
+        badge: "warn", title: field + " = " + val, body: "点击其他字段继续学习。", tip: ""
+      };
+      document.getElementById("fieldGuide").innerHTML = `
+        <span class="badge ${meta.badge}">${meta.badge === "danger" ? "高危" : meta.badge === "ok" ? "理想" : "注意"}</span>
+        <h3>${meta.title}</h3>
+        <p>${meta.body}</p>
+        ${meta.tip ? `<div class="tip" style="margin-top:0.85rem">${meta.tip}</div>` : ""}
+        <div class="type-scale" style="margin-top:1rem">
+          <span class="good">system</span><span class="good">const</span><span class="good">eq_ref</span>
+          <span class="good">ref</span><span>range</span><span>index</span><span class="hot">ALL</span>
+        </div>`;
+    }
+
+    document.getElementById("explainTable").addEventListener("click", (e) => {
+      const td = e.target.closest("td.clickable");
+      if (!td) return;
+      showField(td.dataset.field, td.dataset.val);
+    });
+    document.getElementById("togglePlan").addEventListener("click", () => {
+      usingGood = !usingGood;
+      setPlan(usingGood ? goodPlan : badPlan);
+      document.getElementById("togglePlan").textContent = usingGood ? "切回问题计划" : "切换理想计划";
+    });
+    showField("type", "ALL");
+
+    /* ——— Index clinic ——— */
+    const clinicCases = [
+      {
+        sql: "SELECT * FROM orders\nWHERE DATE(created_at) = '2026-08-01';",
+        answer: 0,
+        options: [
+          "对索引列做了函数运算，索引失效",
+          "联合索引不满足最左前缀",
+          "LIKE 左模糊导致失效",
+          "隐式类型转换"
+        ],
+        explain: "DATE(created_at) 对列包了函数，B+Tree 无法按列值定位。改写为范围：created_at >= '2026-08-01' AND created_at < '2026-08-02'。"
+      },
+      {
+        sql: "SELECT * FROM users\nWHERE phone = 13800138000;\n-- phone 列为 VARCHAR",
+        answer: 3,
+        options: [
+          "OR 条件一边无索引",
+          "索引区分度太低",
+          "覆盖索引缺失",
+          "隐式类型转换（字符串列 vs 数字字面量）"
+        ],
+        explain: "字符串列与数字比较会触发隐式转换，索引失效。应写成 phone = '13800138000'。"
+      },
+      {
+        sql: "SELECT * FROM products\nWHERE name LIKE '%手机%';",
+        answer: 0,
+        options: [
+          "LIKE '%xxx' 左模糊，普通 BTree 索引无法使用",
+          "SELECT * 导致索引失效",
+          "表没有主键",
+          "ORDER BY 缺失"
+        ],
+        explain: "前导 % 破坏最左匹配。可考虑全文索引、倒排搜索引擎，或改成右模糊 name LIKE '手机%'（若业务允许）。"
+      },
+      {
+        sql: "-- 索引: INDEX(a, b, c)\nSELECT * FROM t WHERE b = 1 AND c = 2;",
+        answer: 1,
+        options: [
+          "回表过多",
+          "联合索引不满足最左前缀（跳过了 a）",
+          "IN 集合过大",
+          "长事务锁等待"
+        ],
+        explain: "联合索引 (a,b,c) 必须从 a 开始用。只有 b、c 无法有效使用该索引。可建 (b,c) 或把条件补上 a。"
+      },
+      {
+        sql: "SELECT * FROM users WHERE gender = 'M';\n-- gender 几乎只有 M/F，表 500 万行",
+        answer: 2,
+        options: [
+          "函数运算",
+          "深度分页",
+          "索引区分度低，优化器可能放弃索引选全表",
+          "BLOB 字段拖慢"
+        ],
+        explain: "基数太低，扫描比例过高时全表更划算。应与高区分度列组成联合索引，或避免单独用低基数列过滤大结果集。"
+      }
+    ];
+    let clinicI = 0;
+    let clinicCorrect = 0;
+    let clinicAnswered = false;
+
+    function renderClinic() {
+      const c = clinicCases[clinicI];
+      clinicAnswered = false;
+      document.getElementById("clinicProgress").textContent = `题目 ${clinicI + 1} / ${clinicCases.length}`;
+      document.getElementById("clinicScore").textContent = `答对 ${clinicCorrect}`;
+      document.getElementById("clinicSql").textContent = c.sql;
+      document.getElementById("clinicFeedback").className = "clinic-feedback";
+      document.getElementById("clinicFeedback").textContent = "选择一个原因后，这里会给出讲解与改写。";
+      const host = document.getElementById("clinicOptions");
+      host.innerHTML = c.options.map((opt, i) =>
+        `<button class="opt-btn" type="button" data-i="${i}">${opt}</button>`
+      ).join("");
+      host.querySelectorAll(".opt-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (clinicAnswered) return;
+          clinicAnswered = true;
+          const i = +btn.dataset.i;
+          const ok = i === c.answer;
+          host.querySelectorAll(".opt-btn").forEach((b, j) => {
+            b.disabled = true;
+            if (j === c.answer) b.classList.add("correct");
+            if (j === i && !ok) b.classList.add("wrong");
+          });
+          if (ok) clinicCorrect += 1;
+          document.getElementById("clinicScore").textContent = `答对 ${clinicCorrect}`;
+          const fb = document.getElementById("clinicFeedback");
+          fb.className = "clinic-feedback " + (ok ? "show-ok" : "show-bad");
+          fb.innerHTML = `<strong>${ok ? "正确。" : "再记一下。"}</strong> ${c.explain}`;
+        });
+      });
+    }
+    document.getElementById("clinicPrev").addEventListener("click", () => {
+      clinicI = (clinicI - 1 + clinicCases.length) % clinicCases.length;
+      renderClinic();
+    });
+    document.getElementById("clinicNext").addEventListener("click", () => {
+      clinicI = (clinicI + 1) % clinicCases.length;
+      renderClinic();
+    });
+    renderClinic();
+
+    /* ——— Case diagnosis ——— */
+    const caseSteps = [
+      {
+        q: "1. 现象判断：偶发还是必现？",
+        choices: [
+          { t: "偶发 → 先查锁和机器", ok: false },
+          { t: "必现 → 进入 SQL/索引排查", ok: true }
+        ],
+        note: "题目写明每次 3~5s，按必现路径走：慢日志拿 SQL → EXPLAIN。"
+      },
+      {
+        q: "2. EXPLAIN 最可能看到什么？",
+        choices: [
+          { t: "type=ref, Using index", ok: false },
+          { t: "可能走 user_id 索引，但 Extra 有 filesort，且 offset 导致大量扫描", ok: true },
+          { t: "一定是全表 ALL", ok: false }
+        ],
+        note: "user_id 有索引时未必 ALL；深度分页和 ORDER BY 才是主因之一。"
+      },
+      {
+        q: "3. 根因归类（可多想一层）",
+        choices: [
+          { t: "只缺索引，加个 status 就好", ok: false },
+          { t: "深度分页 + SELECT * 回表 + 排序代价", ok: true }
+        ],
+        note: "LIMIT 100000,20 会跳过前 10 万行；SELECT * 放大回表。联合索引 (user_id, status, created_at) 可缓解排序，但 offset 仍要游标分页。"
+      },
+      {
+        q: "4. 首选优化手段？",
+        choices: [
+          { t: "立刻分库分表", ok: false },
+          { t: "游标分页 WHERE id < ? + 覆盖索引，避免 SELECT *", ok: true },
+          { t: "把 buffer_pool 加倍就够了", ok: false }
+        ],
+        note: "先改 SQL 与索引（性价比最高）；分表/缓存是业务侧兜底，不是第一步。"
+      }
+    ];
+    let caseDone = 0;
+    const caseHost = document.getElementById("caseSteps");
+    caseHost.innerHTML = caseSteps.map((s, idx) => `
+      <div class="diag-step" data-i="${idx}">
+        <button class="diag-q" type="button">${s.q}<span class="chev">›</span></button>
+        <div class="diag-body">
+          <div class="choice-row">
+            ${s.choices.map((c, ci) => `<button class="choice" type="button" data-ok="${c.ok}" data-ci="${ci}">${c.t}</button>`).join("")}
+          </div>
+          <p class="note" style="margin-top:0.75rem;display:none"></p>
+        </div>
+      </div>`).join("");
+
+    caseHost.querySelectorAll(".diag-step").forEach((step) => {
+      const i = +step.dataset.i;
+      step.querySelector(".diag-q").addEventListener("click", () => {
+        step.classList.toggle("open");
+      });
+      step.querySelectorAll(".choice").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const ok = btn.dataset.ok === "true";
+          step.querySelectorAll(".choice").forEach((b) => {
+            b.disabled = true;
+            if (b.dataset.ok === "true") b.classList.add("picked-ok");
+          });
+          if (!ok) btn.classList.add("picked-bad");
+          const note = step.querySelector(".note");
+          note.style.display = "block";
+          note.textContent = caseSteps[i].note;
+          if (!step.dataset.scored) {
+            step.dataset.scored = "1";
+            caseDone += 1;
+            if (caseDone === caseSteps.length) {
+              const v = document.getElementById("caseVerdict");
+              v.style.display = "block";
+              v.innerHTML = "<strong>案例结论：</strong>必现慢 → EXPLAIN 看分页与排序 → 根因是深度 offset + 回表 → 用主键/业务游标分页 + 覆盖索引；改完再 EXPLAIN 对比 rows 并压测。这就是完整闭环。";
+            }
+          }
+        });
+      });
+    });
+    // open first by default
+    caseHost.querySelector(".diag-step").classList.add("open");
+
+    /* ——— Optimize tabs ——— */
+    const optData = [
+      {
+        id: "idx", name: "索引优化",
+        before: "-- 无索引 / 失效写法\nWHERE DATE(created_at) = '2026-08-01'\nORDER BY id DESC;",
+        after: "-- 范围条件 + 联合/覆盖索引\nWHERE created_at >= '2026-08-01'\n  AND created_at <  '2026-08-02'\n-- INDEX(created_at, id, ...needed cols)",
+        note: "建立合适单列/联合索引，优先覆盖索引；规避函数、隐式转换、左模糊、破坏最左前缀。"
+      },
+      {
+        id: "sql", name: "SQL 改写",
+        before: "SELECT * FROM orders\nORDER BY id DESC\nLIMIT 100000, 10;",
+        after: "SELECT id, user_id, status, created_at\nFROM orders\nWHERE id < 1988000   -- 上一页游标\nORDER BY id DESC\nLIMIT 10;",
+        note: "避免 SELECT *；大 IN 改 JOIN；深度分页用 where id > / < 游标；减少无意义多表 JOIN。"
+      },
+      {
+        id: "biz", name: "业务层面",
+        before: "-- 在线库跑复杂报表\nSELECT city, SUM(amount)...\nGROUP BY city\n-- 高峰期直接打主库",
+        after: "-- 热点：Redis 缓存\n-- 报表：同步到分析库 / 数仓\n-- 超大表：按用户或时间分库分表",
+        note: "能不到在线库的，就不要到在线库。缓存、读写分离、分析库、分表是架构侧手段。"
+      },
+      {
+        id: "cfg", name: "配置调优",
+        before: "innodb_buffer_pool_size 过小\n热点数据反复磁盘读\n机械盘随机 IO",
+        after: "合理调大 buffer pool（常见占物理内存 50%~70%）\n换高速 SSD\n观察 IO util / iops",
+        note: "配置解决的是「资源层」瓶颈；SQL 本身有问题时，只调配置往往治标不治本。"
+      },
+      {
+        id: "lock", name: "锁与事务",
+        before: "长事务未提交\n大事务更新百万行\nSQL 在等锁，看似「执行慢」",
+        after: "缩短事务边界\n拆小批量提交\n排查 lock wait / innodb_trx",
+        note: "偶发慢优先怀疑锁。先确认是执行时间长，还是等待时间长。"
+      }
+    ];
+    const tabs = document.getElementById("optTabs");
+    const panes = document.getElementById("optPanes");
+    tabs.innerHTML = optData.map((o, i) =>
+      `<button class="opt-tab ${i === 0 ? "active" : ""}" type="button" data-i="${i}">${o.name}</button>`
+    ).join("");
+    function renderOpt(i) {
+      tabs.querySelectorAll(".opt-tab").forEach((t, idx) => t.classList.toggle("active", idx === i));
+      const o = optData[i];
+      panes.innerHTML = `
+        <div class="compare">
+          <div class="before"><div class="label">Before</div><pre style="white-space:pre-wrap;margin:0">${o.before}</pre></div>
+          <div class="after"><div class="label">After</div><pre style="white-space:pre-wrap;margin:0">${o.after}</pre></div>
+        </div>
+        <div class="tip" style="margin-top:1rem">${o.note}</div>`;
+    }
+    tabs.querySelectorAll(".opt-tab").forEach((btn) => {
+      btn.addEventListener("click", () => renderOpt(+btn.dataset.i));
+    });
+    renderOpt(0);
+
+    /* ——— Quiz ——— */
+    const quizData = [
+      {
+        q: "EXPLAIN 的 type = ALL，一定不行吗？",
+        options: [
+          "一定不行，必须改到 ref",
+          "不一定：表很小（几百行）时全表可能更快，优化器会选 ALL",
+          "ALL 表示覆盖索引",
+          "ALL 只出现在 JOIN 右表"
+        ],
+        answer: 1,
+        explain: "小表全表扫描成本低于走索引随机读。大表 ALL 才是高危信号。"
+      },
+      {
+        q: "建了索引却不走，常见原因不包括？",
+        options: [
+          "数据基数低 / 扫描比例过高",
+          "索引失效写法",
+          "统计信息不准",
+          "表名用了小写字母"
+        ],
+        answer: 3,
+        explain: "前三项都是高频原因；可用 ANALYZE TABLE 更新统计。表名大小写与是否走索引无关（在本问题语境下）。"
+      },
+      {
+        q: "Using temporary / Using filesort 怎么优先解决？",
+        options: [
+          "只加 CPU",
+          "让 ORDER BY / GROUP BY 字段落在联合索引后部，利用索引有序性",
+          "改成 SELECT *",
+          "把 limit 加大"
+        ],
+        answer: 1,
+        explain: "索引天然有序，对齐排序/分组字段可避免文件排序和临时表。"
+      },
+      {
+        q: "LIMIT 100000, 10 为什么慢？正确改法？",
+        options: [
+          "offset 会扫描前面大量行再丢弃；改用 WHERE id > ? LIMIT 10 游标分页",
+          "因为没有 GROUP BY",
+          "因为没用存储过程",
+          "因为没开 query cache"
+        ],
+        answer: 0,
+        explain: "深度 offset 本质是「读很多、丢很多」。用上一页最后一条的主键/排序键做游标。"
+      }
+    ];
+    let quizI = 0;
+    let quizCorrect = 0;
+    let quizLocked = false;
+
+    function renderQuiz() {
+      quizLocked = false;
+      const q = quizData[quizI];
+      document.getElementById("quizIndex").textContent = `${quizI + 1}/${quizData.length}`;
+      document.getElementById("quizCorrect").textContent = String(quizCorrect);
+      document.getElementById("quizStatus").textContent = "作答中";
+      document.getElementById("quizQ").textContent = q.q;
+      document.getElementById("quizFeedback").className = "clinic-feedback";
+      document.getElementById("quizFeedback").textContent = "选一个答案开始。";
+      const host = document.getElementById("quizOptions");
+      host.innerHTML = q.options.map((opt, i) =>
+        `<button class="opt-btn" type="button" data-i="${i}">${opt}</button>`
+      ).join("");
+      host.querySelectorAll(".opt-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (quizLocked) return;
+          quizLocked = true;
+          const i = +btn.dataset.i;
+          const ok = i === q.answer;
+          host.querySelectorAll(".opt-btn").forEach((b, j) => {
+            b.disabled = true;
+            if (j === q.answer) b.classList.add("correct");
+            if (j === i && !ok) b.classList.add("wrong");
+          });
+          if (ok) quizCorrect += 1;
+          document.getElementById("quizCorrect").textContent = String(quizCorrect);
+          document.getElementById("quizStatus").textContent = ok ? "正确" : "再记一下";
+          const fb = document.getElementById("quizFeedback");
+          fb.className = "clinic-feedback " + (ok ? "show-ok" : "show-bad");
+          fb.innerHTML = `<strong>${ok ? "加分点拿到。" : "标准答法："}</strong> ${q.explain}`;
+        });
+      });
+    }
+    document.getElementById("quizNext").addEventListener("click", () => {
+      quizI = (quizI + 1) % quizData.length;
+      if (quizI === 0) quizCorrect = 0;
+      renderQuiz();
+    });
+    document.getElementById("quizRestart").addEventListener("click", () => {
+      quizI = 0;
+      quizCorrect = 0;
+      renderQuiz();
+    });
+    renderQuiz();
+
+    /* copy oral */
+    document.getElementById("copyOral").addEventListener("click", async () => {
+      const text = document.getElementById("oralText").innerText;
+      try {
+        await navigator.clipboard.writeText(text);
+        const btn = document.getElementById("copyOral");
+        const old = btn.textContent;
+        btn.textContent = "已复制";
+        setTimeout(() => { btn.textContent = old; }, 1500);
+      } catch {
+        alert("复制失败，请手动选择文本。");
+      }
+    });
+  </script>
+</body>
+</html>
