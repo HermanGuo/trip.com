@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>SQL Debug Lab · 慢查询排查实验室</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235ce1e6'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-size='16' font-family='sans-serif' font-weight='700' fill='%23071018'%3E%E2%88%91%3C/text%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -300,6 +301,7 @@
     section {
       padding: 3.5rem 0;
       border-top: 1px solid var(--line);
+      scroll-margin-top: 72px;
     }
     .sec-head {
       margin-bottom: 1.75rem;
@@ -599,11 +601,12 @@
       margin-bottom: 1rem;
     }
     .opt-tab {
-      padding: 0.55rem 0.9rem;
+      padding: 0.7rem 1.05rem;
       border-radius: 8px;
       border: 1px solid var(--line);
-      font-size: 0.85rem;
+      font-size: 0.88rem;
       color: var(--muted);
+      min-height: 42px;
     }
     .opt-tab.active {
       background: var(--cyan);
@@ -783,10 +786,10 @@
               </tr>
             </tbody>
           </table>
-          <p style="margin-top:0.85rem;font-size:0.82rem;color:var(--muted)">
-            提示：也可以切换到「理想计划」对比
-            <button class="btn btn-ghost" id="togglePlan" style="padding:0.35rem 0.7rem;margin-left:0.4rem;font-size:0.78rem">切换理想计划</button>
-          </p>
+          <div style="margin-top:0.85rem;display:flex;flex-wrap:wrap;align-items:center;gap:0.65rem">
+            <span style="font-size:0.82rem;color:var(--muted)">对比问题计划与理想计划：</span>
+            <button class="btn btn-primary" id="togglePlan" type="button" style="padding:0.55rem 0.95rem;font-size:0.82rem">切换理想计划</button>
+          </div>
         </div>
         <div class="panel field-guide" id="fieldGuide">
           <span class="badge danger">高危</span>
@@ -900,7 +903,7 @@ LIMIT 100000, 20;</div>
       </div>
       <div class="panel reveal">
         <p class="oral" id="oralText">
-          首先区分<span>偶发慢</span>还是<span>必现慢</span>：偶发优先看服务器资源、锁、长事务；必现慢拿慢查询 SQL，用 <mark>EXPLAIN</mark> 看 <mark>type / key / rows / Extra</mark>。
+          首先区分 <mark>偶发慢</mark> 还是 <mark>必现慢</mark>：偶发优先看服务器资源、锁、长事务；必现慢拿慢查询 SQL，用 <mark>EXPLAIN</mark> 看 <mark>type / key / rows / Extra</mark>。
           常见原因：没索引、索引失效、join 无索引、深度分页、<mark>Using filesort</mark>。
           优化手段：合理建索引并规避失效写法，改写 SQL，大表考虑分表，热点走缓存，报表隔离到分析库。
           改完再用 EXPLAIN 对比 <mark>rows</mark>，线上压测验证，不能只看本地。
